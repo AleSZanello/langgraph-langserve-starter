@@ -6,6 +6,11 @@ The compiled graph is what LangServe wraps as REST endpoints. Calling
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
@@ -15,7 +20,19 @@ from app.graph.router import after_researcher
 from app.graph.state import ResearchState
 
 
-def build_graph(checkpointer: SqliteSaver | None = None):
+def _open_sqlite_saver(db_path: str) -> SqliteSaver:
+    """Open a SqliteSaver against `db_path`. Connection lives for the process.
+
+    `SqliteSaver.from_conn_string()` returns a context manager in current
+    langgraph versions, which is awkward when the graph outlives a `with`
+    block. Constructing directly with a sqlite3 connection sidesteps that.
+    """
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path, check_same_thread=False)
+    return SqliteSaver(conn)
+
+
+def build_graph(checkpointer: BaseCheckpointSaver[Any] | None = None):
     """Build and compile the research graph.
 
     Args:
@@ -41,6 +58,6 @@ def build_graph(checkpointer: SqliteSaver | None = None):
     graph.add_edge("synthesizer", END)
 
     if checkpointer is None:
-        checkpointer = SqliteSaver.from_conn_string(settings.checkpoint_db_path)
+        checkpointer = _open_sqlite_saver(settings.checkpoint_db_path)
 
     return graph.compile(checkpointer=checkpointer)
